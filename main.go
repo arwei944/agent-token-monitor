@@ -44,8 +44,8 @@ func main() {
 				if err := state.baseline.InitFromSummaryIfUnset(s); err != nil {
 					log.Printf("baseline init: %v", err)
 				}
-				if err := state.baseline.RebaseAgentsFromSummary(s, []string{"claude", "codeg"}); err != nil {
-					log.Printf("baseline rebase claude/codeg: %v", err)
+				if err := state.baseline.EnsureClaudeCodegBaseline0630(state.snapshots, time.Now().UTC()); err != nil {
+					log.Printf("baseline claude/codeg 0630: %v", err)
 				}
 			}
 		}

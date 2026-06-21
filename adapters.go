@@ -115,6 +115,17 @@ func adapterHermesCanonical(agentID, displayName string) AgentUsage {
 	return out
 }
 
+// hermesStateDBRelAllowed returns false for auto-backup trees that duplicate cumulative totals.
+func hermesStateDBRelAllowed(rel string) bool {
+	parts := strings.Split(rel, string(os.PathSeparator))
+	for _, seg := range parts {
+		if strings.EqualFold(seg, "state-snapshots") {
+			return false
+		}
+	}
+	return true
+}
+
 // --- Adapter: OpenCode opencode.db ---
 func adapterOpenCodeDB(path string) AgentUsage {
 	usage := AgentUsage{
@@ -163,6 +174,11 @@ func atomDiscoverHermesDBs() []struct{ Path, Profile string } {
 			return nil
 		}
 		if strings.EqualFold(d.Name(), "state.db") {
+			if rel, e := filepath.Rel(root, p); e == nil {
+				if !hermesStateDBRelAllowed(rel) {
+					return nil
+				}
+			}
 			profile := "default"
 			if rel, e := filepath.Rel(root, p); e == nil {
 				parts := strings.Split(rel, string(os.PathSeparator))

@@ -10,10 +10,11 @@ import (
 
 // SessionBaseline: all displayed token totals and K-lines are relative to this point ("从零").
 type SessionBaseline struct {
-	mu     sync.RWMutex
-	path   string
-	At     time.Time         `json:"baseline_at"`
-	Totals map[string]int64  `json:"totals"` // agent_id -> raw total at baseline
+	mu            sync.RWMutex
+	path          string
+	At            time.Time        `json:"baseline_at"`
+	Totals        map[string]int64 `json:"totals"` // agent_id -> raw total at baseline
+	Anchor0630Day string           `json:"anchor_0630_day,omitempty"`
 }
 
 func openBaseline(root string) (*SessionBaseline, error) {
@@ -32,8 +33,9 @@ func (b *SessionBaseline) load() error {
 		return err
 	}
 	var snap struct {
-		At     time.Time         `json:"baseline_at"`
-		Totals map[string]int64  `json:"totals"`
+		At            time.Time         `json:"baseline_at"`
+		Totals        map[string]int64  `json:"totals"`
+		Anchor0630Day string            `json:"anchor_0630_day"`
 	}
 	if json.Unmarshal(raw, &snap) != nil {
 		return nil
@@ -41,6 +43,7 @@ func (b *SessionBaseline) load() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.At = snap.At
+	b.Anchor0630Day = snap.Anchor0630Day
 	if snap.Totals != nil {
 		b.Totals = snap.Totals
 	}
@@ -54,9 +57,10 @@ func (b *SessionBaseline) save() error {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	payload := struct {
-		At     time.Time        `json:"baseline_at"`
-		Totals map[string]int64 `json:"totals"`
-	}{At: b.At, Totals: b.Totals}
+		At            time.Time        `json:"baseline_at"`
+		Totals        map[string]int64 `json:"totals"`
+		Anchor0630Day string           `json:"anchor_0630_day,omitempty"`
+	}{At: b.At, Totals: b.Totals, Anchor0630Day: b.Anchor0630Day}
 	body, _ := json.MarshalIndent(payload, "", "  ")
 	_ = os.MkdirAll(filepath.Dir(b.path), 0755)
 	return os.WriteFile(b.path, body, 0644)
@@ -100,7 +104,11 @@ func (b *SessionBaseline) ResetFromSummary(raw GlobalSummary, snap *SnapshotStor
 	if snap != nil {
 		_ = snap.PurgeBefore(time.Now().UTC())
 	}
-	return nil
+	dayKey, _ := bjtDayKey0630(time.Now().UTC())
+	b.mu.Lock()
+	b.Anchor0630Day = dayKey
+	b.mu.Unlock()
+	return b.save()
 }
 
 // InitFromSummaryIfUnset sets baseline on first run without deleting snapshot history.

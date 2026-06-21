@@ -1,6 +1,6 @@
 [
-  {"file": "static/charting.html", "version": "5.9.3", "updated": "2026-06-21"},
-  {"file": "main.go", "version": "5.9.3", "updated": "2026-06-21"},
-  {"file": "baseline.go", "version": "5.9.3", "updated": "2026-06-21"},
-  {"file": "trae_log_scan_state.go", "version": "5.9.3", "updated": "2026-06-21"}
+  {"file": "static/charting.html", "version": "5.9.4", "updated": "2026-06-21"},
+  {"file": "trae_solo_lite_parse.go", "version": "5.9.4", "updated": "2026-06-21"},
+  {"file": "trae_log_scan_state.go", "version": "5.9.4", "updated": "2026-06-21"},
+  {"file": "adapters_extended.go", "version": "5.9.4", "updated": "2026-06-21"}
 ]

@@ -294,7 +294,7 @@ func adapterTraeAIModuleLogs(logsRoot, agentID, displayName string) AgentUsage {
 		u.Status = "ok"
 		u.LastError = "近实时 5s 轮询 Trae 日志；当前累计 0"
 	} else {
-		u.LastError = "Trae 日志 token_count/JSON（近实时追加）"
+		u.LastError = "Trae 日志：token_count + SOLO Lite llm_raw_chat_v2（无官方 token 时用 server_processing_time ms 作可增长代理）"
 	}
 	return u
 }

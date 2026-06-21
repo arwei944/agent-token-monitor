@@ -8,7 +8,8 @@ import (
 	"sync"
 )
 
-// traeLogScanState incremental token_count scan for TRAE SOLO / Trae CN logs.
+const traeLogScanAlgoVersion = "2"
+
 type traeLogScanState struct {
 	mu   sync.Mutex
 	path string
@@ -23,7 +24,40 @@ func openTraeLogScanState(root string) *traeLogScanState {
 		by:   map[string]jsonlFileState{},
 	}
 	_ = s.load()
+	s.ensureAlgoVersion()
 	return s
+}
+
+func (s *traeLogScanState) ensureAlgoVersion() {
+	if s == nil {
+		return
+	}
+	meta := filepath.Join(filepath.Dir(s.path), "trae_log_scan_algo_version.txt")
+	raw, _ := os.ReadFile(meta)
+	if string(bytesTrimSpace(raw)) == traeLogScanAlgoVersion {
+		return
+	}
+	s.mu.Lock()
+	s.by = map[string]jsonlFileState{}
+	s.mu.Unlock()
+	_ = os.MkdirAll(filepath.Dir(meta), 0755)
+	_ = os.WriteFile(meta, []byte(traeLogScanAlgoVersion), 0644)
+	_ = os.Remove(s.path)
+}
+
+func bytesTrimSpace(b []byte) []byte {
+	return bytesTrimSpaceImpl(b)
+}
+
+func bytesTrimSpaceImpl(b []byte) []byte {
+	i, j := 0, len(b)
+	for i < j && (b[i] == ' ' || b[i] == '\n' || b[i] == '\r' || b[i] == '	') {
+		i++
+	}
+	for j > i && (b[j-1] == ' ' || b[j-1] == '\n' || b[j-1] == '\r' || b[j-1] == '	') {
+		j--
+	}
+	return b[i:j]
 }
 
 func (s *traeLogScanState) load() error {
@@ -109,6 +143,10 @@ func parseTraeLogLine(line []byte) (input, output, events int64) {
 		input += n
 		events++
 	}
+	lin, lout, lev := parseTraeSoloLiteLLMLine(line)
+	input += lin
+	output += lout
+	events += lev
 	pIn, pOut := scanRegexUsage(line)
 	if pIn+pOut > 0 {
 		input += pIn

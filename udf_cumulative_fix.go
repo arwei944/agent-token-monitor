@@ -27,6 +27,27 @@ func udfFixCumulativeCandles(candles []Candle, sessionTotal int64) []Candle {
 		if prev <= 0 {
 			continue
 		}
+		// Duplicate Hermes state-snapshots DB summed once → ~2× step on cumulative close.
+		if cur.Close >= prev*1.85 && cur.Close <= prev*2.15 && (cur.Close-prev) >= prev*0.85 && (cur.Close-prev) <= prev*1.15 {
+			inc := cur.Volume
+			if inc <= 0 {
+				inc = int64(cur.Close - prev)
+			}
+			if inc > int64(prev) {
+				inc = int64(prev)
+			}
+			cur.Close = prev + float64(inc)
+			if cur.High > cur.Close {
+				cur.High = cur.Close
+			}
+			if cur.Open > cur.Close {
+				cur.Open = prev
+			}
+			if cur.Low < prev {
+				cur.Low = prev
+			}
+			continue
+		}
 		if cur.Close <= 0 || cur.Close < prev*0.01 {
 			cur.Close = prev
 		}

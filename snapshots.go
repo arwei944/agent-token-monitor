@@ -28,6 +28,7 @@ func openSnapshotStore(root string) (*SnapshotStore, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	_ = repairHermesDoubleCountSnapshots(s)
 	return s, nil
 }
 
@@ -98,6 +99,23 @@ func (s *SnapshotStore) RecordSummary(g GlobalSummary) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// AgentRawTotalAtOrBefore returns the latest snapshot total at or before t (UTC).
+func (s *SnapshotStore) AgentRawTotalAtOrBefore(agentID string, t time.Time) (int64, bool) {
+	if s == nil || s.db == nil {
+		return 0, false
+	}
+	cutoff := t.UTC().Format(time.RFC3339Nano)
+	row := s.db.QueryRow(
+		`SELECT total_tokens FROM usage_snapshots WHERE agent_id=? AND collected_at<=? ORDER BY collected_at DESC LIMIT 1`,
+		agentID, cutoff,
+	)
+	var tot int64
+	if err := row.Scan(&tot); err != nil {
+		return 0, false
+	}
+	return tot, true
 }
 
 type DailyTrendRow struct {
