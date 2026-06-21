@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bufio"
-	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -46,35 +44,6 @@ func adapterClaudeProjectsJSONL(projectsRoot, agentID, displayName string, pathF
 		u.LastError = "项目日志中暂无 usage 字段（已监控安装与进程）"
 	}
 	return u
-}
-
-func scanJSONLUsage(path string) (input, output int64, events int) {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, 0, 0
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 256*1024), 4*1024*1024)
-	for sc.Scan() {
-		var o map[string]any
-		if json.Unmarshal(sc.Bytes(), &o) != nil {
-			continue
-		}
-		u := extractUsageMap(o)
-		if u == nil {
-			if msg, ok := o["message"].(map[string]any); ok {
-				u = extractUsageMap(msg)
-			}
-		}
-		if u == nil {
-			continue
-		}
-		events++
-		input += int64(asFloat(u["input_tokens"]) + asFloat(u["prompt_tokens"]))
-		output += int64(asFloat(u["output_tokens"]) + asFloat(u["completion_tokens"]))
-	}
-	return input, output, events
 }
 
 func extractUsageMap(o map[string]any) map[string]any {

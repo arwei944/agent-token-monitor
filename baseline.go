@@ -89,11 +89,29 @@ func (b *SessionBaseline) BaseFor(agentID string) int64 {
 	return b.Totals[agentID]
 }
 
-// ResetFromSummary sets baseline to current raw totals (display becomes 0) and trims old snapshots.
+// ResetFromSummary sets baseline and purges snapshots (user「会话归零」).
 func (b *SessionBaseline) ResetFromSummary(raw GlobalSummary, snap *SnapshotStore) error {
 	if b == nil {
 		return nil
 	}
+	if err := b.applyBaselineTotals(raw); err != nil {
+		return err
+	}
+	if snap != nil {
+		_ = snap.PurgeBefore(time.Now().UTC())
+	}
+	return nil
+}
+
+// InitFromSummaryIfUnset sets baseline on first run without deleting snapshot history.
+func (b *SessionBaseline) InitFromSummaryIfUnset(raw GlobalSummary) error {
+	if b == nil || b.IsSet() {
+		return nil
+	}
+	return b.applyBaselineTotals(raw)
+}
+
+func (b *SessionBaseline) applyBaselineTotals(raw GlobalSummary) error {
 	totals := map[string]int64{}
 	for _, a := range raw.Agents {
 		totals[a.AgentID] = a.TotalTokens
@@ -103,13 +121,38 @@ func (b *SessionBaseline) ResetFromSummary(raw GlobalSummary, snap *SnapshotStor
 	b.At = now
 	b.Totals = totals
 	b.mu.Unlock()
-	if err := b.save(); err != nil {
-		return err
+	return b.save()
+}
+
+// Log-scanned agents report cumulative totals from disk; session baseline must not zero them.
+var baselineExemptAgents = map[string]bool{
+	"work": true,
+	"trae": true,
+}
+
+// RebaseAgentsFromSummary sets baseline totals for given agents to current raw (display starts at 0).
+func (b *SessionBaseline) RebaseAgentsFromSummary(g GlobalSummary, agentIDs []string) error {
+	if b == nil {
+		return nil
 	}
-	if snap != nil {
-		_ = snap.PurgeBefore(now)
+	b.mu.Lock()
+	if b.Totals == nil {
+		b.Totals = map[string]int64{}
 	}
-	return nil
+	if b.At.IsZero() {
+		b.At = time.Now().UTC()
+	}
+	byID := map[string]int64{}
+	for _, a := range g.Agents {
+		byID[a.AgentID] = a.TotalTokens
+	}
+	for _, id := range agentIDs {
+		if v, ok := byID[id]; ok {
+			b.Totals[id] = v
+		}
+	}
+	b.mu.Unlock()
+	return b.save()
 }
 
 func applyBaselineToSummary(raw GlobalSummary, b *SessionBaseline) GlobalSummary {
@@ -121,6 +164,14 @@ func applyBaselineToSummary(raw GlobalSummary, b *SessionBaseline) GlobalSummary
 	var inSum, outSum, totalSum int64
 	var usdSum float64
 	for i, a := range raw.Agents {
+		if baselineExemptAgents[a.AgentID] {
+			out.Agents[i] = a
+			inSum += a.InputTokens
+			outSum += a.OutputTokens
+			totalSum += a.TotalTokens
+			usdSum += a.EstimatedUSD
+			continue
+		}
 		base := b.BaseFor(a.AgentID)
 		na := a
 		na.TotalTokens = clampNonNeg(a.TotalTokens - base)

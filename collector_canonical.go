@@ -62,10 +62,14 @@ func composeCollectCanonicalTen(traceID string, steps *[]ExecutionStep) []AgentU
 			logs := filepath.Join(home, "AppData", "Roaming", "TRAE SOLO CN", "logs")
 			rich := adapterTraeAIModuleLogs(logs, "work", "TRAE Work CN")
 			rich.Running = u.Running
-			w := adapterTraeWorkSessions(filepath.Join(home, ".trae-cn", "work"), "work", "TRAE Work CN")
-			w.Running = u.Running
-			u = mergeUsage(u, w)
 			u = mergeUsage(u, rich)
+			w := adapterTraeWorkSessions(filepath.Join(home, ".trae-cn", "work"), "work", "TRAE Work CN")
+			if w.Sessions > u.Sessions {
+				u.Sessions = w.Sessions
+			}
+			if u.SourcePath == "" && w.SourcePath != "" {
+				u.SourcePath = w.SourcePath
+			}
 		case "mimo":
 			dbPath := filepath.Join(home, ".local", "share", "mimocode", "mimocode.db")
 			rich := adapterMimoSQLite(dbPath)

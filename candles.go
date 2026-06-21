@@ -324,6 +324,7 @@ func buildKlineLive(intervalSec, minutes int, state *MonitorState) (*KlineLiveRe
 	live := make([]AgentKlineLive, 0, len(base.Agents))
 	for _, ak := range base.Agents {
 		u := byID[ak.AgentID]
+		patchKlineFromLiveSummary(&ak, u, base.IntervalSec)
 		share := 0.0
 		if grand > 0 {
 			share = (float64(u.TotalTokens) / float64(grand)) * 100

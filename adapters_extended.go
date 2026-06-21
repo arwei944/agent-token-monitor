@@ -13,7 +13,9 @@ import (
 )
 
 var (
-	reTraeTokenCount = regexp.MustCompile(`token_count=Some\((\d+)\)`)
+	reTraeTokenCount = regexp.MustCompile(`token_count\s*[=:]\s*Some\s*\(\s*(\d+)\s*\)`)
+	reTraeTokenJSON  = regexp.MustCompile(`"tokenCount"\s*:\s*(\d+)`)
+	reTraeTokenJSON2 = regexp.MustCompile(`"token_count"\s*:\s*(\d+)`)
 	reJSONPromptTok  = regexp.MustCompile(`"(?:prompt_tokens|input_tokens)"\s*:\s*(\d+)`)
 	reJSONComplTok   = regexp.MustCompile(`"(?:completion_tokens|output_tokens)"\s*:\s*(\d+)`)
 )
@@ -295,30 +297,6 @@ func adapterTraeAIModuleLogs(logsRoot, agentID, displayName string) AgentUsage {
 		u.LastError = "Trae 日志 token_count/JSON（近实时追加）"
 	}
 	return u
-}
-
-func scanTraeAgentLog(path string) (input, output int64, events int64) {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, 0, 0
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 256*1024), 8*1024*1024)
-	for sc.Scan() {
-		line := sc.Bytes()
-		if m := reTraeTokenCount.FindSubmatch(line); len(m) == 2 {
-			input += parseIntBytes(m[1])
-			events++
-		}
-		pIn, pOut := scanRegexUsage(line)
-		if pIn+pOut > 0 {
-			input += pIn
-			output += pOut
-			events++
-		}
-	}
-	return input, output, events
 }
 
 func adapterTabbitStorage(localRoot string) AgentUsage {

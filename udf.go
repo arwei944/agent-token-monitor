@@ -67,25 +67,34 @@ func canonicalByID(id string) (CanonicalAgent, bool) {
 	return CanonicalAgent{}, false
 }
 
-func udfSymbolInfo(agent CanonicalAgent) map[string]any {
-	full := "AGENTS:" + agent.ID
+func udfSymbolInfo(agent CanonicalAgent, mode string) map[string]any {
+	full := udfFullName(agent.ID, mode)
+	desc := agent.DisplayName + " · 会话 Token 总消耗（单位 M）"
+	if mode == "rate" {
+		desc = agent.DisplayName + " · 消耗速率（K Token/分）"
+	}
+	if mode == "vol" {
+		desc = agent.DisplayName + " · Token消耗（K/周期）"
+	}
 	return map[string]any{
 		"name":                   full,
 		"full_name":              full,
 		"ticker":                 agent.ID,
-		"description":            agent.DisplayName + " · 会话 Token 总消耗（主图 OHLC）",
+		"description":            desc,
 		"type":                   "crypto",
+		"format":                 "price",
 		"session":                "24x7",
-		"timezone":               "Etc/UTC",
+		"timezone":               "Asia/Shanghai",
 		"exchange":               "AGENTS",
 		"listed_exchange":        "AGENTS",
-		"minmov":                 1000000,
-		"pricescale":             1000000,
+		"minmov":                 1,
+		"pricescale":             100,
 		"has_intraday":           true,
 		"has_seconds":            true,
 		"seconds_multipliers":    []string{"10", "15", "30"},
 		"has_daily":              true,
 		"has_weekly_and_monthly": false,
+		"has_volume":             true,
 		"supported_resolutions":  udfResolutions,
 		"intraday_multipliers":   []string{"1", "2", "3", "5", "15", "30", "45", "60", "120", "240"},
 		"volume_precision":       0,
@@ -100,16 +109,12 @@ func udfSymbols(w http.ResponseWriter, r *http.Request, _ *MonitorState) {
 		http.Error(w, "symbol required", http.StatusBadRequest)
 		return
 	}
-	// Allow AGENTS:hermes or hermes
-	if i := strings.LastIndex(sym, ":"); i >= 0 {
-		sym = sym[i+1:]
-	}
-	agent, ok := canonicalByID(sym)
+	agent, mode, ok := udfParseFullSymbol(sym)
 	if !ok {
 		udfWriteJSON(w, map[string]string{"s": "error", "errmsg": "unknown symbol"})
 		return
 	}
-	udfWriteJSON(w, udfSymbolInfo(agent))
+	udfWriteJSON(w, udfSymbolInfo(agent, mode))
 }
 
 func udfSearch(w http.ResponseWriter, r *http.Request, _ *MonitorState) {
@@ -174,10 +179,7 @@ func udfHistory(w http.ResponseWriter, r *http.Request, state *MonitorState) {
 		return
 	}
 	sym := strings.TrimSpace(r.URL.Query().Get("symbol"))
-	if i := strings.LastIndex(sym, ":"); i >= 0 {
-		sym = sym[i+1:]
-	}
-	agent, ok := canonicalByID(sym)
+	agent, mode, ok := udfParseFullSymbol(sym)
 	if !ok {
 		udfWriteJSON(w, map[string]string{"s": "error", "errmsg": "unknown symbol"})
 		return
@@ -216,30 +218,70 @@ func udfHistory(w http.ResponseWriter, r *http.Request, state *MonitorState) {
 	if fromUnix < 0 {
 		fromUnix = 0
 	}
+	anchor := udfSessionAnchor1655(time.Now().UTC())
+	if fromUnix < anchor {
+		fromUnix = anchor
+	}
 
 	since := time.Unix(fromUnix, 0).UTC()
+	if state.baseline != nil && state.baseline.IsSet() {
+		bt := state.baseline.AtTime().UTC()
+		if bt.After(since) {
+			since = bt.Add(-time.Duration(intervalSec*5) * time.Second)
+		}
+	}
 	candles, _, _, err := state.snapshots.agentCandles(agent.ID, intervalSec, since, state.baseline)
 	if err != nil {
 		udfWriteJSON(w, map[string]string{"s": "error", "errmsg": err.Error()})
 		return
+	}
+	if len(candles) == 0 {
+		candles = udfSeedBars(state, agent.ID, intervalSec, toUnix, mode)
+	}
+	candles = udfPatchLiveCandles(state, agent.ID, intervalSec, mode, candles, toUnix)
+	if mode == "total" {
+		candles = udfFixCumulativeCandles(candles, udfDisplaySessionTotal(state, agent.ID))
 	}
 
 	var ts []int64
 	var o, h, l, c []float64
 	var vol []int64
 	for _, bar := range candles {
-		if bar.T >= toUnix {
+		if bar.Open != bar.Open || bar.High != bar.High || bar.Low != bar.Low || bar.Close != bar.Close {
 			continue
 		}
-		if bar.T < fromUnix {
+		barEnd := bar.T + int64(intervalSec)
+		if barEnd <= fromUnix {
 			continue
 		}
+		if bar.T > toUnix+int64(intervalSec) {
+			continue
+		}
+		if !udfBarAllowedAfter1655(bar.T, time.Now().UTC()) {
+			continue
+		}
+		bo, bh, bl, bc := udfMainOHLC(bar, mode, intervalSec)
 		ts = append(ts, bar.T)
-		o = append(o, bar.Open)
-		h = append(h, bar.High)
-		l = append(l, bar.Low)
-		c = append(c, bar.Close)
+		o = append(o, bo)
+		h = append(h, bh)
+		l = append(l, bl)
+		c = append(c, bc)
 		vol = append(vol, bar.Volume)
+	}
+	if len(ts) == 0 {
+		candles = udfSeedBars(state, agent.ID, intervalSec, toUnix, mode)
+		for _, bar := range candles {
+			if !udfBarAllowedAfter1655(bar.T, time.Now().UTC()) {
+				continue
+			}
+			bo, bh, bl, bc := udfMainOHLC(bar, mode, intervalSec)
+			ts = append(ts, bar.T)
+			o = append(o, bo)
+			h = append(h, bh)
+			l = append(l, bl)
+			c = append(c, bc)
+			vol = append(vol, bar.Volume)
+		}
 	}
 	if len(ts) == 0 {
 		udfWriteJSON(w, map[string]string{"s": "no_data"})
@@ -254,6 +296,35 @@ func udfHistory(w http.ResponseWriter, r *http.Request, state *MonitorState) {
 		"c": c,
 		"v": vol,
 	})
+}
+
+const udfTokenScale = 1_000_000.0 // OHLC 以百万 (M) 为单位供 Charting 竖轴显示
+
+func udfToM(v float64) float64 {
+	return v / udfTokenScale
+}
+
+func udfSeedBars(state *MonitorState, agentID string, intervalSec int, toUnix int64, mode string) []Candle {
+	if state == nil {
+		return nil
+	}
+	disp := state.getDisplaySummary()
+	var total int64
+	for _, a := range disp.Agents {
+		if a.AgentID == agentID {
+			total = a.TotalTokens
+			break
+		}
+	}
+	bucket := toUnix / int64(intervalSec) * int64(intervalSec)
+	if mode == "rate" || mode == "vol" {
+		return []Candle{{T: bucket, Open: 0, High: 0, Low: 0, Close: 0, Volume: 0}}
+	}
+	if total <= 0 {
+		return nil
+	}
+	v := float64(total)
+	return []Candle{{T: bucket, Open: v, High: v, Low: v, Close: v, Volume: 0}}
 }
 
 // udfAgentListSorted for diagnostics.
