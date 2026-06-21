@@ -1,0 +1,13 @@
+# Build
+*.exe
+*.exe~
+*.test
+
+# Runtime / local state
+data/
+*.db
+*.log
+.env
+
+# TradingView bundles (run scripts/sync-charting-bundles.ps1)
+static/charting_library/bundles/

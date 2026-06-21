@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Permissions-Policy" content="unload=(self)" />
+  <title>Token 监控 · TradingView Charting Library</title>
+  <style>
+    :root, [data-theme="dark"] {
+      --bg: #1c1c1e; --pane: #2c2c2e; --pane-glass: rgba(44,44,46,.55);
+      --hairline: rgba(255,255,255,.08); --hairline-soft: rgba(255,255,255,.04);
+      --text: #f5f5f7; --muted: #98989d; --blue: #0a84ff;
+      --up: #30d158; --down: #ff453a;
+      --spin: rgba(28,28,30,.88);
+      --radius: 8px;
+    }
+    [data-theme="light"] {
+      --bg: #f5f5f7; --pane: #ffffff; --pane-glass: rgba(255,255,255,.72);
+      --hairline: rgba(0,0,0,.08); --hairline-soft: rgba(0,0,0,.04);
+      --text: #1d1d1f; --muted: #86868b; --blue: #007aff;
+      --up: #34c759; --down: #ff3b30;
+      --spin: rgba(245,245,247,.92);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      font-size: 12px; -webkit-font-smoothing: antialiased;
+    }
+    .root { display: flex; flex-direction: column; height: 100vh; }
+    .bar {
+      min-height: 44px; flex-shrink: 0; display: flex; align-items: center; gap: 8px;
+      padding: 6px 14px; background: var(--pane-glass);
+      backdrop-filter: saturate(180%) blur(16px);
+      border-bottom: 1px solid var(--hairline); flex-wrap: wrap;
+    }
+    .lights span { width: 11px; height: 11px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+    .r { background: #ff5f57; } .y { background: #febc2e; } .g { background: #28c840; }
+    .bar button {
+      color: var(--text); background: transparent; border: 1px solid var(--hairline);
+      border-radius: 6px; padding: 5px 12px; cursor: pointer; font-size: 12px;
+    }
+    .bar button:hover { background: var(--hairline-soft); }
+    .bar button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    .bar .sp { flex: 1; min-width: 8px; }
+    .live { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .badge {
+      font-size: 10px; color: var(--muted); border: 1px solid var(--hairline);
+      padding: 2px 8px; border-radius: 6px;
+    }
+
+    .body3 {
+      flex: 1 1 0; min-height: 0; width: 100%; display: grid;
+      grid-template-columns: 248px minmax(0, 1fr) 420px;
+      grid-template-rows: minmax(0, 1fr);
+      transition: grid-template-columns .22s ease;
+    }
+    .body3.collapsed-l { grid-template-columns: 40px minmax(0, 1fr) 420px; }
+    .body3.collapsed-r { grid-template-columns: 248px minmax(0, 1fr) 40px; }
+    .body3.collapsed-l.collapsed-r { grid-template-columns: 40px minmax(0, 1fr) 40px; }
+    .col {
+      display: flex; flex-direction: column; min-height: 0; height: 100%;
+      border-right: 1px solid var(--hairline);
+    }
+    .col:last-child { border-right: none; }
+    .col-right { padding-right: 16px; box-sizing: border-box; }
+    .col-h {
+      padding: 10px 12px; border-bottom: 1px solid var(--hairline-soft);
+      display: flex; align-items: center; gap: 8px;
+      color: var(--muted); font-size: 11px; font-weight: 500; flex-shrink: 0;
+      letter-spacing: .02em;
+    }
+    .col-h strong { flex: 1; color: var(--text); font-weight: 600; }
+    .fold {
+      width: 28px; height: 24px; border: none; background: transparent;
+      color: var(--muted); cursor: pointer; border-radius: 6px;
+    }
+    .fold:hover { background: var(--hairline-soft); }
+    .body3.collapsed-l .col-left .col-body { display: none; }
+    .body3.collapsed-l .col-left .col-h strong { display: none; }
+    .body3.collapsed-r .col-right .col-body { display: none; }
+    .body3.collapsed-r .col-right .col-h strong { display: none; }
+
+    .watch { flex: 1; overflow: auto; padding: 4px 12px 12px 8px; }
+    .wl-table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; }
+    .wl-table thead th {
+      position: sticky; top: 0; z-index: 1; background: var(--bg);
+      color: var(--muted); font-weight: 500; padding: 8px 6px; text-align: right;
+      border-bottom: 1px solid var(--hairline);
+    }
+    .wl-table thead th:last-child { padding-right: 14px; }
+    .wl-table thead th.sortable { cursor: pointer; user-select: none; }
+    .wl-table thead th.sortable:hover { color: var(--text); }
+    .wl-table thead th.sorted-asc::after { content: ' ▲'; font-size: 8px; opacity: .6; }
+    .wl-table thead th.sorted-desc::after { content: ' ▼'; font-size: 8px; opacity: .6; }
+    .wl-table thead th:first-child { text-align: left; padding-left: 10px; }
+    .wl-table tbody td {
+      padding: 7px 6px; text-align: right; font-variant-numeric: tabular-nums;
+      border-bottom: 1px solid var(--hairline-soft);
+      cursor: pointer;
+    }
+    .wl-table tbody td:last-child { padding-right: 14px; }
+    .wl-table tbody td:first-child { text-align: left; padding-left: 10px; }
+    .wl-table tbody tr:hover td { background: var(--hairline-soft); }
+    .wl-table tbody tr.sel td { background: rgba(10,132,255,.12); }
+    .wl-name .dot {
+      width: 6px; height: 6px; border-radius: 50%; display: inline-block;
+      margin-right: 6px; background: var(--muted); vertical-align: middle;
+    }
+    .wl-name .dot.on { background: var(--up); }
+    .st-run { color: var(--up); } .st-idle { color: var(--muted); }
+    .up { color: var(--up); } .dn { color: var(--down); }
+
+    .chart-wrap {
+      position: relative; overflow: hidden;
+      border-right: 1px solid var(--hairline);
+      min-height: calc(100vh - 44px); height: 100%; width: 100%;
+    }
+    #chartContainer {
+      position: relative; width: 100%; height: 100%;
+      min-height: calc(100vh - 44px); min-width: 320px;
+    }
+    #overlay {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: var(--spin); z-index: 5; flex-direction: column; gap: 8px;
+      text-align: center; padding: 20px;
+    }
+    #overlay.hide { display: none; }
+    #status { color: var(--muted); font-size: 12px; max-width: 480px; word-break: break-all; }
+
+    .side { flex: 1; overflow: auto; padding: 12px 14px; }
+    .side h3 {
+      margin: 14px 0 8px; font-size: 11px; color: var(--muted); font-weight: 500;
+      text-transform: none; letter-spacing: .02em;
+    }
+    .side h3:first-child { margin-top: 4px; }
+    .kv {
+      display: flex; justify-content: space-between; align-items: baseline;
+      padding: 8px 0; border-bottom: 1px solid var(--hairline-soft);
+    }
+    .kv span { color: var(--muted); }
+    .kv strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .hint { color: var(--muted); line-height: 1.6; font-size: 11px; margin-top: 10px; }
+  </style>
+  <script src="/charting_library/charting_library.standalone.js"></script>
+  <script src="/datafeeds/udf/dist/bundle.js"></script>
+</head>
+<body>
+<div class="root">
+  <header class="bar">
+    <span class="lights"><span class="r"></span><span class="y"></span><span class="g"></span></span>
+    <strong>Token 监控</strong>
+    <span class="badge">Charting</span>
+    <span class="live" id="live">● …</span>
+    <span class="sp"></span>
+    <button type="button" id="btnTheme">主题</button>
+    <button type="button" id="btnZero">会话归零</button>
+    <button type="button" class="primary" id="btnReload">重载</button>
+  </header>
+  <div class="body3" id="body3">
+    <aside class="col col-left">
+      <div class="col-h">
+        <button type="button" class="fold" id="foldLeft" title="折叠">«</button>
+        <strong>市场概览</strong>
+      </div>
+      <div class="col-body side" id="sideMarket"></div>
+    </aside>
+    <section class="col chart-wrap">
+      <div id="overlay" class="hide" aria-hidden="true">
+        <div id="overlayTitle">无法加载图表</div>
+        <div id="status"></div>
+      </div>
+      <div id="chartContainer"></div>
+    </section>
+    <aside class="col col-right">
+      <div class="col-h">
+        <strong>观察列表</strong>
+        <button type="button" class="fold" id="foldRight" title="折叠">»</button>
+      </div>
+      <div class="col-body watch" id="watch"></div>
+    </aside>
+  </div>
+</div>
+<script>
+(function () {
+  var ORIGIN = location.origin || 'http://127.0.0.1:8092';
+  var UDF_URL = ORIGIN + '/udf';
+  var LIB_PATH = '/charting_library/';
+  var tvWidget = null;
+  var chartReady = false;
+  var currentSymbol = 'AGENTS:hermes';
+  var currentRes = '1';
+  var currentTheme = localStorage.getItem('token-chart-theme') || 'dark';
+  var collapsedL = false, collapsedR = false;
+  var loadTimer = null;
+  var defaultStudiesDone = false;
+  var lastKline = null;
+  var sortKey = 'total_tokens';
+  var sortDir = -1;
+  var intervalBound = false;
+  var widgetGen = 0;
+  var overlayFatalOnly = true;
+  var resizeObserverBound = false;
+
+  var UDF_RESOLUTIONS = ['10S', '15S', '30S', '1', '2', '3', '5', '15', '30', '45', '60', '120', '240', '1D'];
+  var RES_LABELS = {
+    '10S': '10秒', '15S': '15秒', '30S': '30秒', '1': '1分', '2': '2分', '3': '3分', '5': '5分',
+    '15': '15分', '30': '30分', '45': '45分', '60': '1时', '120': '2时', '240': '4时', '1D': '1日',
+  };
+
+  var WATCH_COLS = [
+    { key: 'display_name', label: '名称', type: 'str' },
+    { key: 'status', label: '状态', type: 'str' },
+    { key: 'total_tokens', label: '会话累计', type: 'num' },
+    { key: 'period_v', label: '周期消耗', type: 'num' },
+    { key: 'bar_close', label: 'K收累计', type: 'num' },
+    { key: 'rate_per_min', label: '速率/分', type: 'num' },
+    { key: 'share_pct', label: '占比%', type: 'num' },
+    { key: 'last_total', label: '快照累计', type: 'num' },
+  ];
+
+  document.documentElement.setAttribute('data-theme', currentTheme === 'light' ? 'light' : 'dark');
+
+  function agentSymbol(id) { return 'AGENTS:' + id; }
+
+  function translateTV(key) {
+    var map = { 'Volume': 'Token消耗', 'Volumes': 'Token消耗', '成交量': 'Token消耗', 'Vol': 'Token消耗' };
+    if (map[key]) return map[key];
+    if (typeof key === 'string' && /volume|成交量/i.test(key)) return 'Token消耗';
+    return null;
+  }
+
+  function setStatus(msg) { document.getElementById('status').textContent = msg || ''; }
+  function showFatalOverlay(msg) {
+    document.getElementById('overlayTitle').textContent = '图表不可用';
+    document.getElementById('overlay').classList.remove('hide');
+    document.getElementById('overlay').setAttribute('aria-hidden', 'false');
+    setStatus(msg);
+    document.getElementById('live').textContent = '✕ ' + msg;
+  }
+  function hideOverlay() {
+    document.getElementById('overlay').classList.add('hide');
+    document.getElementById('overlay').setAttribute('aria-hidden', 'true');
+    if (loadTimer) clearTimeout(loadTimer);
+    loadTimer = null;
+  }
+  function setBusy(msg) { document.getElementById('live').textContent = '◐ ' + msg; }
+
+  function fmtM(n) {
+    var x = Number(n || 0);
+    if (x >= 1e6) return (x / 1e6).toFixed(2) + 'M';
+    if (x >= 1e3) return (x / 1e3).toFixed(2) + 'K';
+    return String(Math.round(x));
+  }
+  function fmtMRate(n) {
+    var x = Number(n || 0);
+    if (x >= 1e6) return (x / 1e6).toFixed(3) + 'M/分';
+    return (x / 1e3).toFixed(2) + 'K/分';
+  }
+
+  function buildTimeFrames() {
+    return UDF_RESOLUTIONS.map(function (r) {
+      return { text: RES_LABELS[r] || r, resolution: r, title: RES_LABELS[r] || r };
+    });
+  }
+
+  function tokenMFormatter() {
+    return {
+      format: function (price) {
+        if (price === null || price === undefined || isNaN(price)) return '—';
+        return (price / 1000000).toFixed(2) + 'M';
+      },
+    };
+  }
+
+  function makeDatafeed() {
+    return new Datafeeds.UDFCompatibleDatafeed(UDF_URL, undefined, { maxResponseLength: 5000 });
+  }
+
+  function ensureChartLayout() {
+    var wrap = document.querySelector('.chart-wrap');
+    var el = document.getElementById('chartContainer');
+    if (!wrap || !el) return { w: 800, h: 500 };
+    var h = Math.max(400, Math.floor(window.innerHeight - 44));
+    var w = Math.max(400, Math.floor(wrap.getBoundingClientRect().width));
+    if (w < 300) w = Math.max(480, Math.floor(window.innerWidth - 680));
+    wrap.style.minHeight = h + 'px';
+    el.style.width = w + 'px';
+    el.style.height = h + 'px';
+    el.style.minHeight = h + 'px';
+    return { w: w, h: h };
+  }
+
+  function forceChartResize() {
+    ensureChartLayout();
+    if (!tvWidget) return;
+    try { tvWidget.resize(); } catch (e) {}
+  }
+
+  function bindChartResize() {
+    if (resizeObserverBound || typeof ResizeObserver === 'undefined') return;
+    var wrap = document.querySelector('.chart-wrap');
+    if (!wrap) return;
+    resizeObserverBound = true;
+    new ResizeObserver(function () { if (tvWidget) forceChartResize(); }).observe(wrap);
+  }
+
+  function widgetOptions(symbol, resolution) {
+    var dark = currentTheme !== 'light';
+    var size = ensureChartLayout();
+    var paneBg = dark ? '#1c1c1e' : '#f5f5f7';
+    return {
+      container: 'chartContainer',
+      locale: 'zh',
+      library_path: LIB_PATH,
+      datafeed: makeDatafeed(),
+      symbol: symbol,
+      interval: resolution,
+      fullscreen: false,
+      autosize: true,
+      width: size.w,
+      height: size.h,
+      theme: dark ? 'Dark' : 'Light',
+      timezone: 'Etc/UTC',
+      disabled_features: [
+        'use_localstorage_for_settings',
+        'create_volume_indicator_by_default',
+      ],
+      enabled_features: [
+        'study_templates',
+        'side_toolbar_in_fullscreen_mode',
+        'header_in_fullscreen_mode',
+        'seconds_resolution',
+      ],
+      time_frames: buildTimeFrames(),
+      custom_formatters: {
+        priceFormatterFactory: function () {
+          try { return tokenMFormatter(); } catch (e) { return null; }
+        },
+      },
+      custom_translate_function: translateTV,
+      loading_screen: { backgroundColor: paneBg, foregroundColor: '#0a84ff' },
+      studies_overrides: {
+        'volume.volume.color.0': '#0a84ff',
+        'volume.volume.color.1': '#98989d',
+        'volume.volume.transparency': 40,
+      },
+      overrides: {
+        'mainSeriesProperties.candleStyle.upColor': '#30d158',
+        'mainSeriesProperties.candleStyle.downColor': '#ff453a',
+        'paneProperties.background': paneBg,
+        'paneProperties.backgroundType': 'solid',
+        'scalesProperties.textColor': '#98989d',
+        'scalesProperties.lineColor': 'rgba(255,255,255,0.06)',
+      },
+    };
+  }
+
+  function chartDomInjected() {
+    var el = document.getElementById('chartContainer');
+    if (!el) return false;
+    return !!(el.querySelector('iframe') || el.children.length > 0);
+  }
+
+  function probeChartDom(gen) {
+    setTimeout(function () {
+      if (gen !== widgetGen) return;
+      if (chartDomInjected()) {
+        if (!chartReady) {
+          chartReady = true;
+          hideOverlay();
+          document.getElementById('live').textContent = '● 就绪 · ' + currentSymbol;
+          forceChartResize();
+        }
+        return;
+      }
+      showFatalOverlay('TradingView 未创建 iframe；请 F12 查看 Console（library_path 须为 /charting_library/）');
+    }, 5000);
+  }
+
+  function bindChartInterval(chart) {
+    if (intervalBound || !chart) return;
+    intervalBound = true;
+    try {
+      chart.onIntervalChanged().subscribe(null, function (res) {
+        currentRes = res;
+        pollMeta();
+      });
+    } catch (e) {}
+  }
+
+  function applyDefaultStudies(chart) {
+    if (!chart || defaultStudiesDone) return;
+    defaultStudiesDone = true;
+    function stripAndAdd() {
+      try {
+        var list = chart.getAllStudies();
+        if (list && list.length) {
+          list.slice().forEach(function (s) {
+            try { chart.removeEntity(s.id); } catch (e) {}
+          });
+        }
+      } catch (e0) {}
+      try {
+        chart.createStudy('Volume@tv-basicstudies', false, false, { col_prev_close: false });
+      } catch (e1) {
+        setTimeout(function () {
+          try { chart.createStudy('Volume@tv-basicstudies', false, false); } catch (e2) {}
+        }, 600);
+      }
+    }
+    stripAndAdd();
+  }
+
+  function onChartReady(cb) {
+    if (!tvWidget) return;
+    var gen = widgetGen;
+    function finish(chart) {
+      if (gen !== widgetGen) return;
+      chartReady = true;
+      hideOverlay();
+      try {
+        applyDefaultStudies(chart);
+        bindChartInterval(chart);
+        forceChartResize();
+        if (typeof cb === 'function') cb(chart);
+      } catch (e) {
+        document.getElementById('live').textContent = '● 图表已显示';
+      }
+    }
+    try {
+      tvWidget.onChartReady(function () {
+        var chart = null;
+        try { chart = tvWidget.activeChart(); } catch (e1) {}
+        finish(chart);
+      });
+    } catch (e2) {
+      setTimeout(function () { finish(null); }, 100);
+    }
+    setTimeout(function () {
+      if (gen !== widgetGen || chartReady) return;
+      try {
+        var ch = tvWidget.activeChart();
+        if (ch) finish(ch);
+      } catch (e3) {}
+      hideOverlay();
+    }, 2500);
+  }
+
+  function createWidget(symbol, resolution) {
+    if (typeof TradingView === 'undefined' || typeof Datafeeds === 'undefined') {
+      showFatalOverlay('未加载 charting_library 或 datafeeds');
+      return;
+    }
+    widgetGen++;
+    var myGen = widgetGen;
+    chartReady = false;
+    defaultStudiesDone = false;
+    intervalBound = false;
+    currentSymbol = symbol;
+    currentRes = resolution;
+    hideOverlay();
+    ensureChartLayout();
+    setBusy('加载 ' + symbol + ' · ' + resolution);
+    if (tvWidget) {
+      try { tvWidget.remove(); } catch (e) {}
+      tvWidget = null;
+    }
+    try {
+      tvWidget = new TradingView.widget(widgetOptions(symbol, resolution));
+    } catch (err) {
+      showFatalOverlay('Widget 创建失败: ' + err);
+      return;
+    }
+    probeChartDom(myGen);
+    onChartReady(function (chart) {
+      forceChartResize();
+      setTimeout(forceChartResize, 400);
+      document.getElementById('live').textContent = '● 就绪 · 主图总消耗(M) · 副图 Token消耗';
+      if (chart) {
+        try { currentRes = chart.resolution(); } catch (e) {}
+      }
+    });
+  }
+
+  function finishSwitch() {
+    hideOverlay();
+    pollMeta();
+  }
+
+  function lastBar(a) {
+    var cs = a.candles || [];
+    return cs.length ? cs[cs.length - 1] : { v: 0, c: 0, o: 0, h: 0, l: 0 };
+  }
+
+  function watchSortValue(a, key) {
+    if (key === 'period_v') return Number(lastBar(a).v || 0);
+    if (key === 'bar_close') return Number(lastBar(a).c || 0);
+    if (key === 'status') return (a.status || (a.running ? 'running' : 'idle')).toLowerCase();
+    if (key === 'display_name') return (a.display_name || a.agent_id || '').toLowerCase();
+    return Number(a[key] != null ? a[key] : 0);
+  }
+
+  function sortAgents(agents) {
+    var col = WATCH_COLS.filter(function (c) { return c.key === sortKey; })[0] || WATCH_COLS[2];
+    var sorted = agents.slice();
+    sorted.sort(function (a, b) {
+      var va = watchSortValue(a, col.key);
+      var vb = watchSortValue(b, col.key);
+      if (col.type === 'str') {
+        if (va < vb) return -sortDir;
+        if (va > vb) return sortDir;
+        return 0;
+      }
+      return (va - vb) * sortDir;
+    });
+    return sorted;
+  }
+
+  function renderWatch(k, focusSym) {
+    var el = document.getElementById('watch');
+    var agents = sortAgents(k.live_agents || []);
+    var head = '<table class="wl-table"><thead><tr>';
+    WATCH_COLS.forEach(function (col) {
+      var cls = 'sortable';
+      if (col.key === sortKey) cls += sortDir > 0 ? ' sorted-asc' : ' sorted-desc';
+      head += '<th class="' + cls + '" data-key="' + col.key + '">' + col.label + '</th>';
+    });
+    head += '</tr></thead><tbody>';
+    var body = agents.map(function (a) {
+      var sym = agentSymbol(a.agent_id);
+      var sel = sym === focusSym ? ' sel' : '';
+      var bar = lastBar(a);
+      var stTxt = a.status || (a.running ? 'running' : 'idle');
+      var stCls = a.running ? 'st-run' : 'st-idle';
+      return '<tr class="wl-row' + sel + '" data-sym="' + sym + '">' +
+        '<td class="wl-name"><span class="dot' + (a.running ? ' on' : '') + '"></span>' + (a.display_name || a.agent_id) + '</td>' +
+        '<td class="' + stCls + '">' + stTxt + '</td>' +
+        '<td>' + fmtM(a.total_tokens) + '</td>' +
+        '<td>' + fmtM(bar.v) + '</td>' +
+        '<td>' + fmtM(bar.c) + '</td>' +
+        '<td>' + fmtMRate(a.rate_per_min) + '</td>' +
+        '<td>' + Number(a.share_pct || 0).toFixed(2) + '%</td>' +
+        '<td>' + fmtM(a.last_total) + '</td></tr>';
+    }).join('');
+    el.innerHTML = agents.length ? head + body + '</tbody></table>' : '<div class="hint" style="padding:12px">暂无数据</div>';
+    el.querySelectorAll('th[data-key]').forEach(function (th) {
+      th.onclick = function (ev) {
+        ev.stopPropagation();
+        var key = th.getAttribute('data-key');
+        if (sortKey === key) sortDir = -sortDir;
+        else { sortKey = key; sortDir = -1; }
+        renderWatch(k, focusSym);
+      };
+    });
+    el.querySelectorAll('tr[data-sym]').forEach(function (row) {
+      row.onclick = function () {
+        var sym = row.getAttribute('data-sym');
+        renderWatch(k, sym);
+        setSymbol(sym);
+      };
+    });
+  }
+
+  function setSymbol(sym) {
+    currentSymbol = sym;
+    if (!tvWidget) {
+      createWidget(sym, currentRes);
+      return;
+    }
+    setBusy('切换品种');
+    var done = false;
+    function once() {
+      if (done) return;
+      done = true;
+      finishSwitch();
+      if (lastKline) renderWatch(lastKline, sym);
+    }
+    setTimeout(once, 5000);
+    if (typeof tvWidget.setSymbol === 'function') {
+      try {
+        tvWidget.setSymbol(sym, currentRes, once);
+        return;
+      } catch (e) {}
+    }
+    try {
+      tvWidget.onChartReady(function () {
+        try { tvWidget.activeChart().setSymbol(sym, once); } catch (e2) { once(); }
+      });
+    } catch (e3) { once(); }
+  }
+
+  function renderMarket(k, sum) {
+    var m = k.market || {};
+    document.getElementById('sideMarket').innerHTML =
+      '<h3>全市场</h3>' +
+      '<div class="kv"><span>总速率</span><strong>' + fmtMRate(m.total_rate_per_min) + '</strong></div>' +
+      '<div class="kv"><span>运行中</span><strong>' + (m.active_running || 0) + '</strong></div>' +
+      '<div class="kv"><span>热点</span><strong>' + (m.top_mover_name || '—') + '</strong></div>' +
+      '<div class="kv"><span>会话总 Token</span><strong>' + fmtM(sum.total_tokens) + '</strong></div>' +
+      '<h3>图表说明</h3>' +
+      '<div class="hint">主图 K 线 = 会话 <strong>Token 总消耗</strong>（OHLC），竖轴 <strong>M（百万）</strong>、约 <strong>1M</strong> 步进。</div>' +
+      '<div class="hint">副图仅 <strong>Token消耗</strong>（原成交量柱，= 每周期实时消耗）。顶部下拉切换周期。</div>';
+  }
+
+  function pollMeta() {
+    var sec = resolutionToSec(currentRes);
+    Promise.all([
+      fetch('/api/kline?interval=' + sec + '&minutes=480'),
+      fetch('/api/summary'),
+    ]).then(function (res) {
+      return Promise.all([res[0].json(), res[1].json()]);
+    }).then(function (pair) {
+      lastKline = pair[0];
+      var sum = pair[1];
+      document.getElementById('live').textContent = '● ' + (lastKline.generated_at || '').replace('T', ' ').slice(0, 19);
+      renderWatch(lastKline, currentSymbol);
+      renderMarket(lastKline, sum);
+    }).catch(function () {
+      document.getElementById('live').textContent = '● 侧栏 API 离线';
+    });
+  }
+
+  function resolutionToSec(res) {
+    res = String(res || '1');
+    if (res === '1D' || res === 'D') return 86400;
+    if (/S$/i.test(res)) return parseInt(res, 10) || 60;
+    var m = parseInt(res, 10);
+    if (!m || m < 1) return 60;
+    return m * 60;
+  }
+
+  function toggleTheme() {
+    currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
+    localStorage.setItem('token-chart-theme', currentTheme);
+    document.documentElement.setAttribute('data-theme', currentTheme);
+    createWidget(currentSymbol, currentRes);
+  }
+
+  function updateFold() {
+    var b = document.getElementById('body3');
+    b.classList.toggle('collapsed-l', collapsedL);
+    b.classList.toggle('collapsed-r', collapsedR);
+    document.getElementById('foldLeft').textContent = collapsedL ? '»' : '«';
+    document.getElementById('foldRight').textContent = collapsedR ? '«' : '»';
+    if (tvWidget) setTimeout(forceChartResize, 220);
+  }
+
+  document.getElementById('btnReload').onclick = function () { createWidget(currentSymbol, currentRes); };
+  document.getElementById('btnZero').onclick = function () {
+    fetch(ORIGIN + '/api/baseline/reset', { method: 'POST' }).then(function () {
+      createWidget(currentSymbol, currentRes);
+    });
+  };
+  document.getElementById('btnTheme').onclick = toggleTheme;
+  document.getElementById('foldLeft').onclick = function () { collapsedL = !collapsedL; updateFold(); };
+  document.getElementById('foldRight').onclick = function () { collapsedR = !collapsedR; updateFold(); };
+
+  hideOverlay();
+  ensureChartLayout();
+  bindChartResize();
+
+  function scriptsReady() {
+    return typeof TradingView !== 'undefined' && typeof Datafeeds !== 'undefined';
+  }
+
+  function bootAfterLayout() {
+    if (!scriptsReady()) {
+      showFatalOverlay('无法加载 /charting_library 脚本');
+      return;
+    }
+    fetch(UDF_URL + '/config').then(function (r) { return r.json(); }).then(function () {
+      createWidget(currentSymbol, currentRes);
+      pollMeta();
+      setInterval(pollMeta, 5000);
+    }).catch(function (e) {
+      showFatalOverlay('UDF 不可达: ' + e);
+    });
+  }
+  if (window.requestAnimationFrame) {
+    requestAnimationFrame(function () { requestAnimationFrame(bootAfterLayout); });
+  } else {
+    setTimeout(bootAfterLayout, 50);
+  }
+
+  window.addEventListener('resize', function () {
+    ensureChartLayout();
+    forceChartResize();
+  });
+})();
+</script>
+</body>
+</html>

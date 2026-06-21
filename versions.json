@@ -1,0 +1,7 @@
+[
+  {"file": "static/charting.html", "version": "5.1.0-M轴+Token消耗副图+Mac极简", "updated": "2026-06-21"},
+  {"file": "udf.go", "version": "5.1.0", "updated": "2026-06-21"},
+  {"file": "charting_static.go", "version": "5.1.0", "updated": "2026-06-21"},
+  {"file": "candles.go", "version": "4.1.0", "updated": "2026-06-21"},
+  {"file": "index.html", "version": "4.1.0-redirect-charting", "updated": "2026-06-21"}
+]
