@@ -1,0 +1,105 @@
+name: Build Windows Desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows-desktop:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Build backend
+        shell: pwsh
+        run: go build -v -o agent-token-monitor.exe .
+
+      - name: Start monitor for Pake URL fetch
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath "$PWD\agent-token-monitor.exe" -WorkingDirectory $PWD -PassThru -WindowStyle Hidden
+          "BACKEND_PID=$($proc.Id)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          $deadline = (Get-Date).AddMinutes(3)
+          $ok = $false
+          do {
+            Start-Sleep -Seconds 4
+            try {
+              $h = Invoke-WebRequest -Uri 'http://127.0.0.1:8092/api/health' -UseBasicParsing -TimeoutSec 8
+              $c = Invoke-WebRequest -Uri 'http://127.0.0.1:8092/charting.html' -UseBasicParsing -TimeoutSec 8
+              if ($h.StatusCode -eq 200 -and $c.StatusCode -eq 200) { $ok = $true; break }
+            } catch {
+              Write-Host "waiting for :8092 ... $($_.Exception.Message)"
+            }
+          } while ((Get-Date) -lt $deadline)
+          if (-not $ok) { throw 'backend did not become ready on :8092' }
+
+      - name: Read app version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = '1.0.0'
+          if (Test-Path versions.json) {
+            $j = Get-Content versions.json -Raw | ConvertFrom-Json
+            if ($j.Count -gt 0 -and $j[0].version) { $v = $j[0].version }
+          }
+          if ('${{ github.ref_type }}' -eq 'tag') { $v = '${{ github.ref_name }}'.TrimStart('v') }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Build Pake desktop shell
+        uses: tw93/Pake@v3
+        with:
+          url: 'http://127.0.0.1:8092/charting.html'
+          name: 'Agent Token Monitor'
+          width: '1400'
+          height: '900'
+          output-dir: dist/pake
+
+      - name: Stop backend
+        if: always()
+        shell: pwsh
+        run: |
+          if ($env:BACKEND_PID) {
+            Stop-Process -Id $env:BACKEND_PID -Force -ErrorAction SilentlyContinue
+          }
+          Get-Process -Name 'agent-token-monitor' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+      - name: Stage release folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/release | Out-Null
+          Copy-Item -Force agent-token-monitor.exe dist/release/
+          Copy-Item -Force launch-pake-desktop.ps1,launch-edge-app.ps1,restart-monitor.ps1 dist/release/ -ErrorAction SilentlyContinue
+          Get-ChildItem -Path dist/pake -Recurse -Include *.exe,*.msi -ErrorAction SilentlyContinue |
+            Copy-Item -Destination dist/release/ -Force
+          Get-ChildItem -Path $PWD -Filter 'Agent Token Monitor*.exe' -ErrorAction SilentlyContinue |
+            Copy-Item -Destination dist/release/ -Force
+          Get-ChildItem -Path $PWD -Filter '*.msi' -ErrorAction SilentlyContinue |
+            Copy-Item -Destination dist/release/ -Force
+          Get-ChildItem dist/release
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-desktop-${{ github.ref_name }}
+          path: dist/release/
+          if-no-files-found: error
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/release/*
+          generate_release_notes: true
