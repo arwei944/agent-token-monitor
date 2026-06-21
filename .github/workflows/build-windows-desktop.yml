@@ -58,14 +58,23 @@ jobs:
           if ('${{ github.ref_type }}' -eq 'tag') { $v = '${{ github.ref_name }}'.TrimStart('v') }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
-      - name: Build Pake desktop shell
-        uses: tw93/Pake@v3
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          url: 'http://127.0.0.1:8092/charting.html'
-          name: 'Agent Token Monitor'
-          width: '1400'
-          height: '900'
-          output-dir: dist/pake
+          node-version: '22'
+
+      - name: Install pake-cli
+        run: npm install -g pake-cli@latest
+
+      - name: Build Pake desktop shell
+        shell: pwsh
+        run: |
+          pake http://127.0.0.1:8092/charting.html `
+            --name "Agent Token Monitor" `
+            --width 1400 --height 900 `
+            --app-version "${{ steps.ver.outputs.version }}" `
+            --keep-binary `
+            --iterative-build
 
       - name: Stop backend
         if: always()

@@ -4,7 +4,7 @@
 
 ## 触发方式
 
-1. 打开仓库 **Actions** → **Build Windows Desktop** → **Run workflow**
+在 **GitHub → Actions → Build Windows Desktop → Run workflow** 触发；使用 `windows-latest`（自带 VS/SDK）执行 `pake-cli`。
 2. 或推送 tag：`git tag v5.9.5 && git push origin v5.9.5`（tag 推送会自动跑）
 
 ## 产物（Artifacts）
